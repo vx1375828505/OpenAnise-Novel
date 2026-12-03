@@ -1,5 +1,6 @@
 package com.ai.assistance.quro.agent.jobs
 
+import com.ai.assistance.quro.agent.runtime.AgentBus
 import com.ai.assistance.quro.agent.runtime.AgentTaskPersistence
 import com.ai.assistance.quro.logging.AppLogger
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -146,6 +147,13 @@ data class AgentJob(
     val startedAtMs: Long? = null,
     val finishedAtMs: Long? = null,
     val resultText: String? = null,
+    /**
+     * S1: the thread shared by a parent task, every child it delegates, and the
+     * result that comes back to it. Assigned from the parent session when a
+     * child job is registered and inherited by nested delegations; null for
+     * jobs that are not children (their persistence row falls back to the id).
+     */
+    val correlationId: String? = null,
 ) {
     val isActive: Boolean get() = state == AgentJobState.RUNNING || state == AgentJobState.PENDING
     val elapsedMs: Long?
@@ -208,6 +216,19 @@ object AgentJobRegistry {
     private val _jobs = MutableStateFlow<Map<String, AgentJob>>(emptyMap())
     val jobs: StateFlow<Map<String, AgentJob>> = _jobs.asStateFlow()
 
+    /**
+     * S1 correlation thread per session.
+     *
+     * A root delegation starts one correlation for the parent session; a nested
+     * delegation reads the correlation its parent session was started with, so
+     * grandchild results come back carrying the same id. Entries are cheap and
+     * deliberately not pruned: a resumed child must keep its thread.
+     */
+    private val sessionCorrelations = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun correlationForSession(sessionId: String): String =
+        sessionCorrelations.computeIfAbsent(sessionId) { UUID.randomUUID().toString() }
+
     private val _completions = MutableSharedFlow<AgentJobCompletion>(extraBufferCapacity = 16)
     val completions: SharedFlow<AgentJobCompletion> = _completions.asSharedFlow()
 
@@ -259,10 +280,15 @@ object AgentJobRegistry {
         wasResumed: Boolean = false,
     ): AgentJob {
         val resolvedThen = then ?: if (target.isChildOfCurrent) AgentJobThen.FollowUpParent(null) else AgentJobThen.None
+        // S1: a child inherits its parent session's correlation thread. A root
+        // child starts one, and its own session id carries it to grandchildren.
+        val correlation = (target as? AgentJobTarget.ChildOfCurrent)
+            ?.let { correlationForSession(it.parentSessionId) }
         val job = AgentJob(
             id = UUID.randomUUID().toString(), label = label, title = title, origin = origin,
             trigger = trigger, target = target, prompt = prompt, then = resolvedThen,
             agentName = agentName, runSessionId = runSessionId, wasResumed = wasResumed,
+            correlationId = correlation,
         )
         _jobs.value = _jobs.value + (job.id to job)
         AppLogger.info(TAG, "REGISTER ${job.logLabel} then=$resolvedThen")
@@ -581,6 +607,9 @@ object AgentJobRegistry {
             )
         } ?: return
         if (onCancel != null) cancelHooks[jobId] = onCancel
+        // S1: the session that runs this job now carries its correlation, so a
+        // delegation from inside the child inherits the same thread.
+        job.runSessionId?.let { sid -> job.correlationId?.let { sessionCorrelations[sid] = it } }
         AppLogger.info(TAG, "RUNNING ${job.logLabel} session=${sessionId?.take(8) ?: "nil"} fired=${job.firedCount}")
         persistence?.onRunning(job)
     }
@@ -621,6 +650,22 @@ object AgentJobRegistry {
     fun registerTabRelease(jobId: String, release: () -> Unit) { tabReleases[jobId] = release }
 
     fun steer(jobId: String, message: String): Boolean {
+        val job = _jobs.value[jobId] ?: return false
+        // No live hook means the child is not running: refusing here keeps the
+        // tool's "false" meaningful instead of queuing into a dead letter.
+        if (!steerHooks.containsKey(jobId)) return false
+        // S1 parent → child link: the message goes through the durable bus.
+        return AgentBus.publishParentMessage(
+            fromSessionId = job.target.parentSessionIdOrNull.orEmpty(),
+            toSessionId = job.runSessionId.orEmpty(),
+            jobId = jobId,
+            correlationId = job.correlationId ?: job.id,
+            text = message,
+        ) { deliverSteerToChild(jobId, message) }
+    }
+
+    /** Consumer side effect for a parent → child envelope. */
+    fun deliverSteerToChild(jobId: String, message: String): Boolean {
         val hook = steerHooks[jobId] ?: return false
         return runCatching { hook(message) }.getOrDefault(false)
     }
@@ -799,7 +844,7 @@ object AgentJobRegistry {
     internal fun resetForTest() {
         _jobs.value = emptyMap(); cancelHooks.clear(); completionHooks.clear()
         AppLogger.info(TAG, "[stop-diag] mute CLEAR-ALL (test reset) set=${mutedSnapshot()}")
-        followUpDispatcher = null; mutedParents.clear()
+        followUpDispatcher = null; mutedParents.clear(); sessionCorrelations.clear()
     }
 
     // ── then ────────────────────────────────────────────────────────────
@@ -833,6 +878,22 @@ object AgentJobRegistry {
         }
         val text = then.template?.takeIf { it.isNotEmpty() }?.replace("{{result}}", result)
             ?: completionCallback(job, result).xml
+        // S1 child → parent link: the default completion envelope travels as a
+        // durable bus event and <agent_callback> is its rendering. A custom
+        // template is not a callback, so it keeps the direct path.
+        if (then.template.isNullOrEmpty() && followUpDispatcher != null) {
+            val callback = completionCallback(job, result)
+            if (AgentBus.publishChildResult(
+                    parentSessionId = parent,
+                    jobId = job.id,
+                    correlationId = job.correlationId ?: job.id,
+                    callback = callback,
+                )
+            ) {
+                AppLogger.info(TAG, "then.FollowUpParent ${job.id.take(8)} queued on bus → parent ${parent.take(8)} state=${job.state.wire}")
+                return
+            }
+        }
         val dispatcher = followUpDispatcher
         if (dispatcher == null) {
             AppLogger.warning(TAG, "then.FollowUpParent ${job.id.take(8)} dropped — no dispatcher installed")

@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.ai.assistance.quro.agent.runtime.AgentBusInboxEntity
+import com.ai.assistance.quro.agent.runtime.AgentBusOutboxEntity
 import com.ai.assistance.quro.agent.runtime.AgentCheckpointEntity
 import com.ai.assistance.quro.agent.runtime.AgentEntity
 import com.ai.assistance.quro.agent.runtime.AgentEventEntity
@@ -27,8 +29,11 @@ import com.ai.assistance.quro.agent.runtime.AgentTaskEntity
         AgentMessageEntity::class,
         AgentCheckpointEntity::class,
         AgentEventEntity::class,
+        // S1 durable bus: additive tables only, v16.
+        AgentBusOutboxEntity::class,
+        AgentBusInboxEntity::class,
     ],
-    version = 15,
+    version = 16,
     // [T-android-downgrade-compat] Kept ON so MigrationTestHelper and CI can
     // validate every migration (and its downgrade counterpart) against the
     // committed schema json. Without it the upgrade/downgrade chain has no
@@ -409,6 +414,54 @@ abstract class AppDatabase : RoomDatabase() {
          * `CREATE TABLE IF NOT EXISTS` is deliberate: it makes the migration
          * re-runnable if a process dies midway and Room retries.
          */
+        /**
+         * S1: durable agent bus. Purely additive — the five S0 tables and every
+         * pre-existing chat table are untouched.
+         *
+         * `agent_bus_outbox` holds at-least-once envelopes (state/attempts drive
+         * retry and dead-lettering); `agent_bus_inbox` is the consumer
+         * idempotency ledger keyed by (msg_id, consumer).
+         */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_bus_outbox (
+                        msg_id TEXT NOT NULL PRIMARY KEY,
+                        correlation_id TEXT NOT NULL,
+                        from_agent TEXT NOT NULL,
+                        to_agent TEXT NOT NULL,
+                        task_id TEXT,
+                        kind TEXT NOT NULL,
+                        payload_json TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        attempts INTEGER NOT NULL,
+                        max_attempts INTEGER NOT NULL,
+                        last_error TEXT,
+                        created_at INTEGER NOT NULL,
+                        updated_at INTEGER NOT NULL,
+                        delivered_at INTEGER
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_bus_outbox_correlation_id ON agent_bus_outbox(correlation_id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_bus_outbox_state ON agent_bus_outbox(state)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_bus_outbox_to_agent ON agent_bus_outbox(to_agent)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_bus_outbox_state_created_at ON agent_bus_outbox(state, created_at)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_bus_inbox (
+                        msg_id TEXT NOT NULL,
+                        consumer TEXT NOT NULL,
+                        consumed_at INTEGER NOT NULL,
+                        PRIMARY KEY(msg_id, consumer)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         val MIGRATION_14_15 = object : Migration(14, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -540,7 +593,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                         MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_12, MIGRATION_12_11,
                         MIGRATION_13_14, MIGRATION_14_13,
-                        MIGRATION_14_15,
+                        MIGRATION_14_15, MIGRATION_15_16,
                     )
                     .build()
                     .also { INSTANCE = it }
