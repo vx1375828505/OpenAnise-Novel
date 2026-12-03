@@ -196,3 +196,12 @@ CI run `47160980511` 的 549 个单测失败按根因收敛并修复：
 - **冷启动对账**：启动时把残留 RUNNING 任务关闭为 failed 并写 `task.reconciled`，所有 resident agent 回 IDLE + 新心跳。
 - **LRU**：`ChatViewModelStore` 的 LRU 裁剪与内存压力释放都排除 resident 会话。
 - **测试**：新增 `AgentLifecyclePolicyTest`，用假时钟锁定降级阈值、四段退避、5 次后 FAILED、空闲停用与 resident 豁免。
+
+### 🧭 S3 调度器 + DAG + 冲突裁决（2026-12-04 · 分支 `feature/agent-runtime-s3`）
+
+- **AgentScheduler（纯函数）**：优先级 P0–P4、全局 6 / 每父 3 / 每 agent 1 串行、deadline 先于配额判定（过期直接丢弃）、重试指数退避 1s→60s 封顶；排队按优先级再按入队时间。
+- **注册表接入**：`AgentJob` 新增 `priority/deadlineAt/maxAttempts/dependsOn` 并持久化到既有列；排队项携带同样元数据，drain 时用 `AgentScheduler.admit` 选下一个可启动项（保留“每父一次只放一个”与无 head-of-line 阻塞）；过期排队项直接丢弃。
+- **TaskGraph**：依赖任务在依赖完成前为 BLOCKED，成功完成后释放为 READY；失败/取消会把整个下游子树置 BLOCKED，`blockedJobIds()` / `dependencyReadyJobIds()` 可查询；`runningChildJobCount` 不计被阻塞任务。
+- **AgentArbiter（纯函数）**：按 convergence.md 实现同键去重（保留高定级、证据并集）、P0 用户 > P1 正文 > P2 资料 > P3 台账 > P4 大纲、同定级取高、定位证据/置信度比较；仍持平输出 `PendingUserDecision`，双方证据并列；3 轮未收敛额外升级并引用 §5。主控仍是唯一写入者。
+- **共享上下文**：`SharedContextDigest` 在委托入口压缩父级 context（8K 字符上限、去重重复行、保留头 60% + 尾 40% 并标注裁剪量），相同内容按 correlation 复用同一份渲染，避免 N 个兄弟各持一份长上下文。
+- **测试**：`AgentSchedulerTest` / `TaskGraphTest` / `AgentArbiterTest` / `SharedContextDigestTest` 覆盖配额、优先级、过期、退避、DAG 阻塞、去重升级与上下文上限。

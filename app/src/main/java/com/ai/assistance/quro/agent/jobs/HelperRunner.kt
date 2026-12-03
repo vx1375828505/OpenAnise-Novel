@@ -229,7 +229,10 @@ object HelperRunner {
         return DelegateTaskArgs(
             title = title.ifEmpty { task.take(40) },
             task = task,
-            context = o.optString("context", "").trim(),
+            // S3: one bounded, shared rendering per delegation instead of N
+            // siblings each carrying an unbounded parent-supplied context.
+            context = com.ai.assistance.quro.agent.runtime.SharedContextDigest
+                .compress(o.optString("context", "").trim()),
             tier = HelperModelTier.parse(tierRaw),
             tierRequested = tierRaw.ifEmpty { "primary" },
             agentName = agentName,
