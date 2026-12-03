@@ -183,6 +183,10 @@ android {
         // Name each test as it starts: a hung test leaves no failure line, so the
         // last "STARTED" entry in the CI log is how the stuck case is found.
         unitTests.all {
+            // The real-image pipeline decodes a 2760×21891 PNG (~240 MB bitmap)
+            // and sometimes two copies; the default 512 MB test heap makes that
+            // path fail nondeterministically with "not a decodable image".
+            it.maxHeapSize = "2g"
             it.testLogging {
                 events("started", "failed", "skipped")
                 exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT
