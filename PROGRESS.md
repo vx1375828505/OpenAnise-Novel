@@ -186,3 +186,13 @@ CI run `47160980511` 的 549 个单测失败按根因收敛并修复：
 - **correlationId**：父会话首次委派生成一条线程并缓存于 `sessionCorrelations`；子任务注册时继承、`markRunning` 时把线程绑定到子会话，嵌套委派继续继承；完成事件、outbox/task/event 行都携带同一个 id。
 - **回退边界**：DAO 未安装（单测/启动早期）时保持原直接 dispatch，既有测试行为不变。
 - **测试**：新增 `AgentBusTest`，校验 finished/progress 两种 `<agent_callback>` 经 payload 往返后字节一致。
+
+### 🛰️ S2 常驻 agent（2026-12-04 · 分支 `feature/agent-runtime-s2`）
+
+- **Schema v17（纯新增列）**：`agents` 增加 `role` / `capabilities` / `home_session_id` / `state` / `heartbeat_at` / `restart_count` / `resident`，全部带默认值，旧行自动成为 idle helper；`DatabaseVersionGuard=17`，S0/S1 表未动。
+- **AgentDirectory**：把 `SubAgentDefinition` 名册真实写入 `agents`，同步时保留 supervisor 管的运行列；`bindHomeSession` 在 `markRunning` 首次绑定真实会话；resident 会话集以 copy-on-write Set 暴露给 LRU。
+- **AgentLifecyclePolicy（纯函数）**：resident RUNNING 心跳超 3×30s → DEGRADED；按 5s/30s/2min/10min 退避重启，5 次后 FAILED；非 resident 空闲 30min → STOPPED（只改状态，不删会话/检查点）；FAILED 终态。
+- **AgentSupervisor**：每 30s tick，挂在现有 `AgentForegroundService`（无新服务），`attach/detach` 幂等；每次迁移写 `agent_events`（agent.degraded / restarted / failed / stopped_idle）。
+- **冷启动对账**：启动时把残留 RUNNING 任务关闭为 failed 并写 `task.reconciled`，所有 resident agent 回 IDLE + 新心跳。
+- **LRU**：`ChatViewModelStore` 的 LRU 裁剪与内存压力释放都排除 resident 会话。
+- **测试**：新增 `AgentLifecyclePolicyTest`，用假时钟锁定降级阈值、四段退避、5 次后 FAILED、空闲停用与 resident 豁免。

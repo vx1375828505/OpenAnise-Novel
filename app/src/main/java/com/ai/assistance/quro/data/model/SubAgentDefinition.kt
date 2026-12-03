@@ -79,6 +79,15 @@ data class SubAgentDefinition(
     var thinkingLevelOverride: ThinkingLevel? = null,
     val isBuiltIn: Boolean = false,
     var sortOrder: Int = 0,
+    // ── S2 roster (additive, defaults keep older config blobs decodable) ──
+    /** Free-form role the supervisor reports (helper / planner / reviewer). */
+    var role: String = "helper",
+    /** Capability strings mirrored into `agents.capabilities` as JSON. */
+    var capabilities: List<String> = emptyList(),
+    /** Resident agents are never idle-stopped and never LRU-evicted. */
+    var resident: Boolean = false,
+    /** Session last bound to this agent; null until it first runs. */
+    var homeSessionId: String? = null,
     /**
      * [T-android-provider-iso8601-wire] Epoch millis in memory, but
      * serialized as an ISO-8601 string on the wire (see

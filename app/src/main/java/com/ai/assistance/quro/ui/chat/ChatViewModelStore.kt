@@ -419,8 +419,12 @@ object ChatViewModelStore {
         // the key this insertion is for; the next call trims it normally once
         // it has a view model to answer for itself.
         val justInserted = inPool.lastOrNull()
+        // S2: the resident pool is addressable by the user's delegation roster
+        // and must stay warm — evicting it would make a "resident" agent cold
+        // start on the next message.
+        val resident = com.ai.assistance.quro.agent.runtime.AgentDirectory.residentSessionIds()
         // Oldest first; LinkedHashMap keeps that order for us.
-        val evictable = inPool.filter { it != onScreen && it != justInserted && it !in busy }
+        val evictable = inPool.filter { it != onScreen && it != justInserted && it !in busy && it !in resident }
         var overflow = inPool.size - cap
         for (key in evictable) {
             if (overflow <= 0) break
@@ -461,7 +465,10 @@ object ChatViewModelStore {
         if (stores.isEmpty()) return 0
         val busy = busyKeys()
         val onScreen = activeSessionIdInternal?.let { resolveKey(it) }
-        val evictable = stores.keys.filter { it != onScreen && it !in busy }
+        // S2: resident agents survive memory pressure the same way they
+        // survive LRU trim.
+        val resident = com.ai.assistance.quro.agent.runtime.AgentDirectory.residentSessionIds()
+        val evictable = stores.keys.filter { it != onScreen && it !in busy && it !in resident }
         for (key in evictable) {
             dropStoreKeepingChildTag(key)
         }

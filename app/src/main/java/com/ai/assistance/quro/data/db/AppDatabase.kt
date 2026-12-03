@@ -33,7 +33,7 @@ import com.ai.assistance.quro.agent.runtime.AgentTaskEntity
         AgentBusOutboxEntity::class,
         AgentBusInboxEntity::class,
     ],
-    version = 16,
+    version = 17,
     // [T-android-downgrade-compat] Kept ON so MigrationTestHelper and CI can
     // validate every migration (and its downgrade counterpart) against the
     // committed schema json. Without it the upgrade/downgrade chain has no
@@ -422,6 +422,23 @@ abstract class AppDatabase : RoomDatabase() {
          * retry and dead-lettering); `agent_bus_inbox` is the consumer
          * idempotency ledger keyed by (msg_id, consumer).
          */
+        /**
+         * S2: the roster becomes read/write. Additive columns on `agents` only
+         * (no table rewrite, no S0/S1 table touched); existing rows become an
+         * idle helper with an empty capability list.
+         */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agents ADD COLUMN role TEXT NOT NULL DEFAULT 'helper'")
+                db.execSQL("ALTER TABLE agents ADD COLUMN capabilities TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE agents ADD COLUMN home_session_id TEXT")
+                db.execSQL("ALTER TABLE agents ADD COLUMN state TEXT NOT NULL DEFAULT 'idle'")
+                db.execSQL("ALTER TABLE agents ADD COLUMN heartbeat_at INTEGER")
+                db.execSQL("ALTER TABLE agents ADD COLUMN restart_count INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE agents ADD COLUMN resident INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         val MIGRATION_15_16 = object : Migration(15, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -593,7 +610,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                         MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_12, MIGRATION_12_11,
                         MIGRATION_13_14, MIGRATION_14_13,
-                        MIGRATION_14_15, MIGRATION_15_16,
+                        MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
                     )
                     .build()
                     .also { INSTANCE = it }

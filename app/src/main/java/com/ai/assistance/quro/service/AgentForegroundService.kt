@@ -257,6 +257,9 @@ class AgentForegroundService : Service() {
         acquireWakeLock()
         startOverlayObserver()
         startAskingObserver()
+        // S2: the resident-agent supervisor rides this service's lifetime —
+        // no second service/process. Idempotent across service re-creation.
+        com.ai.assistance.quro.agent.runtime.AgentSupervisor.attach(overlayScope)
         Log.d(TAG, "Service created")
     }
 
@@ -481,6 +484,7 @@ class AgentForegroundService : Service() {
 
     override fun onDestroy() {
         isAlive = false
+        com.ai.assistance.quro.agent.runtime.AgentSupervisor.detach()
         releaseWakeLock()
         try {
             overlayController?.hide()

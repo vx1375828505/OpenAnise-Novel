@@ -537,6 +537,11 @@ class MinisApp : Application(), ImageLoaderFactory {
         database.openHelper.writableDatabase
         com.ai.assistance.quro.agent.runtime.AgentTaskPersistence.install(database.agentRuntimeDao())
         com.ai.assistance.quro.agent.runtime.AgentBus.install(database.agentRuntimeDao())
+        // S2: roster directory + cold-start reconciliation. Every task the
+        // previous process left RUNNING is closed and every resident agent
+        // returns to IDLE before any UI can read the roster.
+        com.ai.assistance.quro.agent.runtime.AgentDirectory.install(database.agentRuntimeDao())
+        com.ai.assistance.quro.agent.runtime.AgentDirectory.reconcileColdStart()
         chatRepository = ChatRepository(database.chatDao())
         // [T-p2-agent-series] How a background agent's completion reaches its
         // parent: submit the <agent_callback> as a PROGRAMMATIC prompt on the
@@ -584,6 +589,11 @@ class MinisApp : Application(), ImageLoaderFactory {
         // resumed deliveries have a consumer.
         com.ai.assistance.quro.agent.runtime.AgentBus.resumePending()
         providerRepository = ProviderRepository(this)
+        // S2: mirror the user-editable roster into `agents` without touching
+        // supervisor-owned runtime columns.
+        runCatching {
+            com.ai.assistance.quro.agent.runtime.AgentDirectory.syncFromDefinitions(providerRepository.subAgents)
+        }.onFailure { AppLogger.warning("MinisApp", "agent roster sync skipped: ${it.message}") }
         // [T-provider-quota] Upstream balance / quota cache; refreshes only while
         // the app is in the foreground.
         com.ai.assistance.quro.quota.QuotaStore.start(this, providerRepository)

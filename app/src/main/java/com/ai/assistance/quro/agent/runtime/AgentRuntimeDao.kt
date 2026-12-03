@@ -23,6 +23,44 @@ interface AgentRuntimeDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAgent(agent: AgentEntity)
 
+    // ── S2 roster / supervisor ──────────────────────────────────────────
+
+    @Query("SELECT * FROM agents ORDER BY sort_order ASC, name ASC")
+    suspend fun agents(): List<AgentEntity>
+
+    @Query("SELECT * FROM agents WHERE id = :id LIMIT 1")
+    suspend fun agent(id: String): AgentEntity?
+
+    @Query("SELECT * FROM agents WHERE name = :name LIMIT 1")
+    suspend fun agentByName(name: String): AgentEntity?
+
+    @Query("SELECT * FROM agents WHERE resident = 1")
+    suspend fun residentAgents(): List<AgentEntity>
+
+    @Query(
+        "UPDATE agents SET state = :state, heartbeat_at = :heartbeatAt, " +
+            "restart_count = :restartCount, updated_at = :now WHERE id = :id",
+    )
+    suspend fun updateAgentRuntime(
+        id: String,
+        state: String,
+        heartbeatAt: Long?,
+        restartCount: Int,
+        now: Long,
+    )
+
+    @Query("UPDATE agents SET home_session_id = :sessionId, updated_at = :now WHERE id = :id")
+    suspend fun updateAgentHomeSession(id: String, sessionId: String, now: Long)
+
+    @Query("SELECT * FROM agent_tasks WHERE state = 'running'")
+    suspend fun runningTasks(): List<AgentTaskEntity>
+
+    @Query(
+        "UPDATE agent_tasks SET state = :state, last_error = :error, " +
+            "finished_at = :now, updated_at = :now WHERE id = :id",
+    )
+    suspend fun closeInterruptedTask(id: String, state: String, error: String, now: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTask(task: AgentTaskEntity)
 

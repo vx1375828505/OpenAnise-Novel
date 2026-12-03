@@ -610,6 +610,10 @@ object AgentJobRegistry {
         // S1: the session that runs this job now carries its correlation, so a
         // delegation from inside the child inherits the same thread.
         job.runSessionId?.let { sid -> job.correlationId?.let { sessionCorrelations[sid] = it } }
+        // S2: the roster learns the real home session the first time an agent
+        // runs, which is also what puts a resident agent's session in the
+        // non-evictable pool.
+        com.ai.assistance.quro.agent.runtime.AgentDirectory.bindHomeSession(job.agentName, job.runSessionId)
         AppLogger.info(TAG, "RUNNING ${job.logLabel} session=${sessionId?.take(8) ?: "nil"} fired=${job.firedCount}")
         persistence?.onRunning(job)
     }
