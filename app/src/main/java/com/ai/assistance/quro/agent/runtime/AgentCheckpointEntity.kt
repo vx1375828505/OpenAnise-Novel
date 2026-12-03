@@ -17,10 +17,16 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["task_id"], name = "index_agent_checkpoints_task_id"),
         Index(value = ["task_id", "seq"], name = "index_agent_checkpoints_task_id_seq"),
+        Index(
+            value = ["agent_id", "task_id", "seq"],
+            name = "index_agent_checkpoints_agent_task_seq",
+        ),
     ],
 )
 data class AgentCheckpointEntity(
     @PrimaryKey val id: String,
+    /** S4: the agent identity; idempotency key is (agentId, taskId, seq). */
+    @ColumnInfo(name = "agent_id", defaultValue = "''") val agentId: String = "",
     @ColumnInfo(name = "task_id") val taskId: String,
     val seq: Int,
     /** Checkpoint shape, e.g. loop_turn / tool_result / handoff. */

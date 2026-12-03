@@ -542,6 +542,10 @@ class MinisApp : Application(), ImageLoaderFactory {
         // returns to IDLE before any UI can read the roster.
         com.ai.assistance.quro.agent.runtime.AgentDirectory.install(database.agentRuntimeDao())
         com.ai.assistance.quro.agent.runtime.AgentDirectory.reconcileColdStart()
+        // S4: workflow states persist under filesDir/novel/workflows and share
+        // the checkpoint table with the runtime.
+        com.ai.assistance.quro.core.novel.workflow.ChapterWorkflowRuntime
+            .install(filesDir, database.agentRuntimeDao())
         chatRepository = ChatRepository(database.chatDao())
         // [T-p2-agent-series] How a background agent's completion reaches its
         // parent: submit the <agent_callback> as a PROGRAMMATIC prompt on the

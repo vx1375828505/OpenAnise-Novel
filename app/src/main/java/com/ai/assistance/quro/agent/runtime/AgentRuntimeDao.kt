@@ -18,7 +18,7 @@ import androidx.room.Query
  * the register → running → finish sequence cannot be reordered.
  */
 @Dao
-interface AgentRuntimeDao {
+interface AgentRuntimeDao : CheckpointStore {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAgent(agent: AgentEntity)
@@ -69,6 +69,22 @@ interface AgentRuntimeDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCheckpoint(checkpoint: AgentCheckpointEntity)
+
+    // ── S4 checkpoints ──────────────────────────────────────────────────
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    override suspend fun saveCheckpoint(checkpoint: AgentCheckpointEntity)
+
+    @Query(
+        "SELECT * FROM agent_checkpoints WHERE agent_id = :agentId AND task_id = :taskId " +
+            "ORDER BY seq DESC LIMIT 1",
+    )
+    override suspend fun latestCheckpoint(agentId: String, taskId: String): AgentCheckpointEntity?
+
+    @Query(
+        "SELECT * FROM agent_checkpoints WHERE agent_id = :agentId AND task_id = :taskId ORDER BY seq ASC",
+    )
+    override suspend fun checkpoints(agentId: String, taskId: String): List<AgentCheckpointEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEvent(event: AgentEventEntity)

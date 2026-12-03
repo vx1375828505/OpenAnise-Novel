@@ -205,3 +205,12 @@ CI run `47160980511` 的 549 个单测失败按根因收敛并修复：
 - **AgentArbiter（纯函数）**：按 convergence.md 实现同键去重（保留高定级、证据并集）、P0 用户 > P1 正文 > P2 资料 > P3 台账 > P4 大纲、同定级取高、定位证据/置信度比较；仍持平输出 `PendingUserDecision`，双方证据并列；3 轮未收敛额外升级并引用 §5。主控仍是唯一写入者。
 - **共享上下文**：`SharedContextDigest` 在委托入口压缩父级 context（8K 字符上限、去重重复行、保留头 60% + 尾 40% 并标注裁剪量），相同内容按 correlation 复用同一份渲染，避免 N 个兄弟各持一份长上下文。
 - **测试**：`AgentSchedulerTest` / `TaskGraphTest` / `AgentArbiterTest` / `SharedContextDigestTest` 覆盖配额、优先级、过期、退避、DAG 阻塞、去重升级与上下文上限。
+
+### 💾 S4 检查点 + 七阶段 runner + 落盘（2026-12-04 · 分支 `feature/agent-runtime-s4`）
+
+- **Schema v18**：`agent_checkpoints` 新增 `agent_id`（默认 ''）+ `(agent_id, task_id, seq)` 索引；`DatabaseVersionGuard=18`，迁移仅 ADD COLUMN / CREATE INDEX。
+- **CheckpointManager**：回合级 `loop_turn`（`CheckpointingTurnDriver` 在 COMPLETED 后写）与阶段级 `workflow_phase`；主键由 `(agentId, taskId, seq)` 派生的确定性 UUID，seq 相同 REPLACE 而非追加；`restore` 严格按“重建名册 → loadState → 重放未 ACK 总线消息”执行。
+- **WorkflowStore**：状态写到 `filesDir/novel/workflows/{workflowId}.json`，临时文件 + rename 原子提交；`fromJson` 缺条自动补 PENDING，JSON 损坏/版本过高抛 `WorkflowException`，不返回空状态。
+- **ChapterWorkflowRunner**：真正驱动七阶段，接 `WorkflowTurnRunner`（生产适配 `AgentTurnDriver`）；每阶段完成写状态 + 阶段检查点；交付用稳定 chapterId 写 `novel/chapters/{workId}/{chapterId}.md`，完成的 workflow 再 resume 不会二次写正文；阶段失败重试预算耗尽后状态 FAILED 并保留断点。
+- **接线**：MinisApp 安装 `ChapterWorkflowRuntime`（filesDir + 运行时 DAO）；`AgentTurnWorkflowRunner` 供 UI 层注入驱动。
+- **测试**：`CheckpointManagerIdempotencyTest`、`WorkflowStoreTest`、`ChapterWorkflowRunnerTest` 覆盖幂等键、恢复顺序、缺条自愈/非法报错、七阶段一次性交付与中途恢复。

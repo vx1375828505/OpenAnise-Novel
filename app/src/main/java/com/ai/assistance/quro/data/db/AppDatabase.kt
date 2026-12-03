@@ -33,7 +33,7 @@ import com.ai.assistance.quro.agent.runtime.AgentTaskEntity
         AgentBusOutboxEntity::class,
         AgentBusInboxEntity::class,
     ],
-    version = 17,
+    version = 18,
     // [T-android-downgrade-compat] Kept ON so MigrationTestHelper and CI can
     // validate every migration (and its downgrade counterpart) against the
     // committed schema json. Without it the upgrade/downgrade chain has no
@@ -427,6 +427,20 @@ abstract class AppDatabase : RoomDatabase() {
          * (no table rewrite, no S0/S1 table touched); existing rows become an
          * idle helper with an empty capability list.
          */
+        /**
+         * S4: checkpoints get an agent identity so (agent_id, task_id, seq) is
+         * the idempotent key. Additive column + unique index only.
+         */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agent_checkpoints ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_agent_checkpoints_agent_task_seq " +
+                        "ON agent_checkpoints(agent_id, task_id, seq)",
+                )
+            }
+        }
+
         val MIGRATION_16_17 = object : Migration(16, 17) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE agents ADD COLUMN role TEXT NOT NULL DEFAULT 'helper'")
@@ -610,7 +624,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                         MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_12, MIGRATION_12_11,
                         MIGRATION_13_14, MIGRATION_14_13,
-                        MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
+                        MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18,
                     )
                     .build()
                     .also { INSTANCE = it }
