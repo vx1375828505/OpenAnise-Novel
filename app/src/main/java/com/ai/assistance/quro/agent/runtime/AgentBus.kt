@@ -211,20 +211,17 @@ object AgentBus {
     }
 
     /**
-     * Runs the consumer side effect once per (envelope, consumer). The ledger
-     * is consulted first so a retry after a recorded success does not run it
-     * again; a row that was never recorded is retried normally.
+     * Runs the consumer side effect once per (envelope, consumer).
+     *
+     * The ledger row is written AFTER the side effect succeeds: if the process
+     * dies between the two, the retry runs the effect again rather than
+     * dropping it — at-least-once is the contract, and consumers are expected
+     * to be idempotent. Once the row exists, every later retry is a pure ACK.
      */
     private suspend fun deliver(envelope: BusEnvelope): Boolean {
         val target = dao ?: return false
         val consumer = consumerOf(envelope)
-        // A duplicate ledger row means this consumer already handled this
-        // envelope; treat it as delivered. The claim is released below when
-        // the side effect fails, so a retry is not mistaken for a duplicate.
-        val claimed = target.claimBusInbox(
-            AgentBusInboxEntity(envelope.msgId, consumer, System.currentTimeMillis()),
-        )
-        if (claimed == -1L) return true
+        if (target.busInboxCount(envelope.msgId, consumer) > 0) return true
         val ok = when (envelope.kind) {
             KIND_CHILD_RESULT -> {
                 val dispatcher = AgentJobRegistry.followUpDispatcher
@@ -246,7 +243,11 @@ object AgentBus {
             }
             else -> false
         }
-        if (!ok) target.releaseBusInbox(envelope.msgId, consumer)
+        if (ok) {
+            target.claimBusInbox(
+                AgentBusInboxEntity(envelope.msgId, consumer, System.currentTimeMillis()),
+            )
+        }
         return ok
     }
 
@@ -262,7 +263,7 @@ object AgentBus {
     fun renderChildResult(payloadJson: String): String? {
         val o = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return null
         fun opt(key: String): String? =
-            if (o.has(key) && !o.isNull(key)) o.getString(key) else null
+            if (o.has(key) && !o.isNull(key)) o.opt(key)?.toString() else null
         val kind = when (opt("kind")) {
             AgentCallback.Kind.PROGRESS.wire -> AgentCallback.Kind.PROGRESS
             AgentCallback.Kind.FINISHED.wire -> AgentCallback.Kind.FINISHED

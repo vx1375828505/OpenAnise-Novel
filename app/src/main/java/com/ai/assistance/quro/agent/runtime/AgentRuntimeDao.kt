@@ -47,9 +47,8 @@ interface AgentRuntimeDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun claimBusInbox(row: AgentBusInboxEntity): Long
 
-    /** Undo a claim whose side effect failed, so the retry can claim again. */
-    @Query("DELETE FROM agent_bus_inbox WHERE msg_id = :msgId AND consumer = :consumer")
-    suspend fun releaseBusInbox(msgId: String, consumer: String)
+    @Query("SELECT COUNT(*) FROM agent_bus_inbox WHERE msg_id = :msgId AND consumer = :consumer")
+    suspend fun busInboxCount(msgId: String, consumer: String): Int
 
     @Query("SELECT * FROM agent_bus_outbox WHERE state = 'pending' ORDER BY created_at ASC")
     suspend fun pendingBusOutbox(): List<AgentBusOutboxEntity>
