@@ -89,13 +89,20 @@ object AgentArbiter {
     }
 
     fun arbitrate(findings: List<Finding>): ArbitrationResult {
-        val deduped = dedupe(findings)
         val accepted = mutableListOf<Finding>()
         val pending = mutableListOf<PendingUserDecision>()
-        for ((key, group) in deduped.groupBy { it.key }) {
-            val decision = resolve(group)
+        var mergedAway = 0
+        for ((key, group) in findings.groupBy { it.key }) {
+            // Identical statements collapse (evidence union); DIFFERENT
+            // statements under one key are a real contradiction and must go
+            // through the authority chain instead of being silently merged.
+            val sides = group.groupBy { it.statement }.values.map { same ->
+                same.reduce { a, b -> merge(a, b) }
+            }
+            mergedAway += group.size - sides.size
+            val decision = resolve(sides)
             if (decision == null) {
-                val pair = group.sortedWith(comparator).take(2)
+                val pair = sides.sortedWith(comparator).take(2)
                 val a = pair.getOrNull(0) ?: continue
                 val b = pair.getOrNull(1) ?: continue
                 pending += PendingUserDecision(
@@ -111,7 +118,7 @@ object AgentArbiter {
                 accepted += decision
             }
         }
-        return ArbitrationResult(accepted, pending, findings.size - deduped.size)
+        return ArbitrationResult(accepted, pending, mergedAway)
     }
 
     private val comparator: Comparator<Finding> =

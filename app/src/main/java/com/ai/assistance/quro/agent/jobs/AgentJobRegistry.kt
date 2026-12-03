@@ -568,7 +568,7 @@ object AgentJobRegistry {
                             now,
                         ) is Admission.Start
                     }
-                    .minWithOrNull(compareBy({ it.priority }, { it.queuedAtMs }))
+                    .minWithOrNull(compareBy<QueuedDelegation>({ it.priority }, { it.queuedAtMs }))
                     ?: return@synchronized null
                 queuedDelegations.remove(chosen)
                 queueRevision.value++

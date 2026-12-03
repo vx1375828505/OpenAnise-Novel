@@ -24,10 +24,9 @@ object SharedContextDigest {
 
     private val cache = ConcurrentHashMap<String, String>()
 
-    /** Bounded, de-duplicated context; short inputs are returned unchanged. */
+    /** Bounded, de-duplicated context; short inputs are returned with dupes removed. */
     fun compress(raw: String): String {
         val text = raw.trim()
-        if (text.length <= MAX_CHARS) return text
         val lines = text.lines()
         val seen = HashSet<String>()
         val unique = lines.filter { line ->
