@@ -104,7 +104,8 @@ object AgentP2P {
     ): JSONObject {
         val sender = peer(senderSessionId)
             ?: return blocked("not_bound", null, "session 未绑定作品 topic", senderSessionId)
-        val receiver = target ?: return blocked("unknown_target", null, "目标 agent 未绑定", senderSessionId)
+        val receiver = peerByAgent(toAgentId)
+            ?: return blocked("unknown_target", null, "目标 agent 未绑定", senderSessionId)
         val reason = rejectionReason(sender, receiver, capability)
         if (reason != null) {
             return blocked(reason, receiver, "拒绝 $toAgentId", senderSessionId)
