@@ -42,6 +42,8 @@ data class AgentBusOutboxEntity(
     @ColumnInfo("created_at") val createdAt: Long,
     @ColumnInfo("updated_at") val updatedAt: Long,
     @ColumnInfo("delivered_at") val deliveredAt: Long?,
+    /** S5: trace carried bus → turn → checkpoint. */
+    @ColumnInfo("trace_id") val traceId: String? = null,
 )
 
 /**

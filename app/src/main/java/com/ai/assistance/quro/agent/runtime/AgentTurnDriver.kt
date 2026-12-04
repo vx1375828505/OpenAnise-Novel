@@ -38,6 +38,8 @@ data class TurnContext(
     val sessionId: String? = null,
     val thinkingLevel: ThinkingLevel? = null,
     val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    /** S5: same trace id used by the bus envelope and checkpoint rows. */
+    val traceId: String? = null,
 ) {
     companion object {
         /** Same default the debug prompt RPC uses for a blocking call. */

@@ -112,6 +112,13 @@ class DebugRPCHandler(private val context: Context) {
             "debug.llmRequests" -> handleLLMRequests(params)
             "debug.llmRequests.clear" -> { LLMRequestLog.clear(); JSONObject().put("cleared", true) }
             "debug.agentTrace" -> handleAgentTrace(params)
+            // S5: agent runtime observability + P2P drivers.
+            in AgentDebugMethods.names -> {
+                if (!BuildConfig.DEV_TOOLS) {
+                    throw RPCException(-32601, "Method not found: $method")
+                }
+                AgentDebugMethods.dispatch(context, method, params)
+            }
             "debug.fetch" -> handleFetch(params)
             "debug.shellExecute" -> handleShellExecute(params)
             "debug.update.check" -> handleUpdateCheck()

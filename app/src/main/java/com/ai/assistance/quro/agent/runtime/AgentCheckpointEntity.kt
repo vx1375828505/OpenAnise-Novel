@@ -33,4 +33,6 @@ data class AgentCheckpointEntity(
     val kind: String,
     @ColumnInfo(name = "payload_json") val payloadJson: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** S5: same trace as the bus envelope and the turn that produced it. */
+    @ColumnInfo(name = "trace_id") val traceId: String? = null,
 )

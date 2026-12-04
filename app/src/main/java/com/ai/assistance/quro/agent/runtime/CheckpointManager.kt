@@ -29,6 +29,7 @@ class CheckpointManager(private val store: CheckpointStore) {
         seq: Int,
         kind: String,
         payload: JSONObject,
+        traceId: String? = null,
     ): AgentCheckpointEntity {
         val entity = AgentCheckpointEntity(
             id = newCheckpointId(agentId, taskId, seq),
@@ -38,6 +39,7 @@ class CheckpointManager(private val store: CheckpointStore) {
             kind = kind,
             payloadJson = payload.toString(),
             createdAt = System.currentTimeMillis(),
+            traceId = traceId,
         )
         store.saveCheckpoint(entity)
         return entity
@@ -93,8 +95,11 @@ class CheckpointingTurnDriver(
     private val taskId: String,
 ) : AgentTurnDriver {
     override suspend fun runTurn(agentId: String, prompt: String, ctx: TurnContext): TurnResult {
+        val started = System.nanoTime()
         val result = delegate.runTurn(agentId, prompt, ctx)
-        if (result.status == TurnStatus.COMPLETED) {
+        val ok = result.status == TurnStatus.COMPLETED
+        AgentObservability.recordTurn((System.nanoTime() - started) / 1_000_000, ok)
+        if (ok) {
             val seq = checkpoints.nextSeq(agentId, taskId)
             checkpoints.save(
                 agentId = agentId,
@@ -105,6 +110,14 @@ class CheckpointingTurnDriver(
                     .put("prompt", SharedContextDigest.compress(prompt))
                     .put("status", result.status.wire)
                     .put("text", result.text?.take(MAX_TURN_TEXT)),
+                traceId = ctx.traceId,
+            )
+        } else {
+            AgentObservability.event(
+                type = "agent.turn_failed",
+                traceId = ctx.traceId,
+                taskId = taskId,
+                payload = JSONObject().put("status", result.status.wire).put("error", result.error),
             )
         }
         return result

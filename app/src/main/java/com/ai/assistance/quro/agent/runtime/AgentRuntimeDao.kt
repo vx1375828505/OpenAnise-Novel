@@ -89,6 +89,9 @@ interface AgentRuntimeDao : CheckpointStore {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEvent(event: AgentEventEntity)
 
+    @Query("SELECT * FROM agent_events ORDER BY created_at DESC LIMIT :limit")
+    suspend fun recentEvents(limit: Int): List<AgentEventEntity>
+
     // ── S1 durable bus ──────────────────────────────────────────────────
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -112,6 +115,9 @@ interface AgentRuntimeDao : CheckpointStore {
 
     @Query("SELECT * FROM agent_bus_outbox WHERE state = 'dead' ORDER BY updated_at DESC LIMIT :limit")
     suspend fun deadLetterBus(limit: Int): List<AgentBusOutboxEntity>
+
+    @Query("SELECT COUNT(*) FROM agent_bus_outbox WHERE state = 'dead'")
+    suspend fun deadLetterCount(): Int
 
     @Query(
         "UPDATE agent_bus_outbox SET state = :state, attempts = :attempts, " +

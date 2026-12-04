@@ -2541,6 +2541,7 @@ class ChatViewModel(
             // would reject.
             rosterNames = providerRepository.subAgents.map { it.name },
             userAskExposed = userAskExposedThisRun,
+            helperDepth = helperConfig?.depth ?: 1,
         )
 
     /**
@@ -2679,6 +2680,7 @@ class ChatViewModel(
                 tierUsed = com.ai.assistance.quro.agent.jobs.HelperModelTier.PRIMARY,
                 agentName = subAgent.name.takeIf { !subAgent.isBuiltIn },
                 agentInstructions = subAgent.instructions,
+                depth = ((helperConfig?.depth ?: 0) + 1),
             )
             it.adoptBrowserTabPool(browserTabPool)
         }
@@ -14193,6 +14195,15 @@ class ChatViewModel(
             NovelGraphTools.NAME_SAVE -> NovelGraphTools.executeSave(argsJson)
             NovelGraphTools.NAME_QUERY -> NovelGraphTools.executeQuery(argsJson)
             NovelDbMaintenanceTool.NAME -> NovelDbMaintenanceTool.execute(argsJson)
+            // S5: helper-only peer messaging on the same work topic.
+            com.ai.assistance.quro.tools.AgentSendTool.NAME -> {
+                val out = com.ai.assistance.quro.tools.AgentSendTool.execute(argsJson, activeSessionId)
+                ToolExecutionResult(
+                    out,
+                    success = runCatching { JSONObject(out).optBoolean("ok") }.getOrDefault(false),
+                    toolTitle = toolTitle,
+                )
+            }
             // T178: pass sessionId + context so read_image routes through
             // resolveSessionHostPath like file_read/write/edit do — without
             // these, the tool consults the global last-writer-wins
@@ -14598,6 +14609,7 @@ class ChatViewModel(
                     // for this definition; the built-in carries none.
                     agentName = subAgent.name.takeIf { !subAgent.isBuiltIn },
                     agentInstructions = subAgent.instructions,
+                    depth = ((helperConfig?.depth ?: 0) + 1),
                 )
                 it.adoptBrowserTabPool(browserTabPool)
             }

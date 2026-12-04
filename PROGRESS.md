@@ -214,3 +214,12 @@ CI run `47160980511` 的 549 个单测失败按根因收敛并修复：
 - **ChapterWorkflowRunner**：真正驱动七阶段，接 `WorkflowTurnRunner`（生产适配 `AgentTurnDriver`）；每阶段完成写状态 + 阶段检查点；交付用稳定 chapterId 写 `novel/chapters/{workId}/{chapterId}.md`，完成的 workflow 再 resume 不会二次写正文；阶段失败重试预算耗尽后状态 FAILED 并保留断点。
 - **接线**：MinisApp 安装 `ChapterWorkflowRuntime`（filesDir + 运行时 DAO）；`AgentTurnWorkflowRunner` 供 UI 层注入驱动。
 - **测试**：`CheckpointManagerIdempotencyTest`、`WorkflowStoreTest`、`ChapterWorkflowRunnerTest` 覆盖幂等键、恢复顺序、缺条自愈/非法报错、七阶段一次性交付与中途恢复。
+
+### 🔗 S5 P2P 互通 + 可观测性（2026-12-04 · 分支 `feature/agent-runtime-s5`）
+
+- **Schema v19**：`agent_bus_outbox` / `agent_checkpoints` 各加 `trace_id`（可空），迁移仅 ADD COLUMN；`DatabaseVersionGuard=19`。
+- **委派深度**：`AgentRuntimeConfig.maxDelegationDepth` 默认 1（保持“子代理不再委派”），可调到 2；`AgentTools` 按 `helperDepth` 放行嵌套 `subagent_task`，`HelperConfig.depth` 逐层 +1。
+- **agent_send**：`AgentP2P` 每个作品一个 topic `novel/{workId}`，session 显式绑定；只允许同 topic、目标 capability 匹配、hop 未超 `maxHops`；每 correlation 消息数受 `maxMessagesPerTurn` 限制；复用 `ToolLoopDetector` 拦截重复发送。消息走 `AgentBus.publishPeerMessage`（至少一次 + inbox 幂等），阻塞写 `agent.send_blocked` 事件。
+- **可观测性**：`AgentObservability` 记录回合延迟（最近 1000 样本 P50/P95）、失败率、token 计数；`debug.agent.stats` 汇总队列深度、running、忙碌比、死信数；`debug.agent.events` 查 `agent_events`；`debug.agent.bindTopic` / `debug.agent.send` / `debug.agent.config` 驱动 P2P 与限额。
+- **trace**：`BusEnvelope.traceId` → `TurnContext.traceId` → `agent_checkpoints.trace_id`，事件同样携带 correlation。
+- **测试**：`AgentP2PTest`、`AgentObservabilityTest`、`AgentP2PToolSchemaTest` 覆盖跨 topic/能力/hop/未绑定拒绝、P50/P95 与失败率、深度可配置与 helper 工具面。

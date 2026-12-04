@@ -363,6 +363,7 @@ class ChapterWorkflowRunner(
             seq = phase.order,
             kind = CheckpointManager.KIND_PHASE,
             payload = state.toJson(),
+            traceId = state.workflowId,
         )
     }
 

@@ -40,7 +40,10 @@ object DebugMethodRegistry {
         buildList {
             addAll(BASE_METHODS)
             addAll(NetDebugMethods.specs)
-            if (BuildConfig.DEV_TOOLS) addAll(DEBUG_ONLY_METHODS)
+            if (BuildConfig.DEV_TOOLS) {
+                addAll(DEBUG_ONLY_METHODS)
+                addAll(AgentDebugMethods.specs)
+            }
         }
     }
 

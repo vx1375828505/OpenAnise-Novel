@@ -497,6 +497,9 @@ object AgentJobRegistry {
         queuedDelegations.count { it.parentSessionId == parentSessionId }
     }
 
+    /** S5 diagnostics: every parent's backlog, never admission. */
+    val totalQueuedDelegations: Int get() = synchronized(queuedDelegations) { queuedDelegations.size }
+
     /** Whether this tool call is still waiting in the queue. */
     fun isQueued(toolUseId: String): Boolean = synchronized(queuedDelegations) {
         queuedDelegations.any { it.toolUseId == toolUseId }

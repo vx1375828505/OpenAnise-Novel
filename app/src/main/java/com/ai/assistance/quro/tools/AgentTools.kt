@@ -55,6 +55,11 @@ object AgentTools {
         // not a sub agent, an interactive run). Not in the list = does not
         // exist: no schema, no prompt line, no retries on it. Last, as on iOS.
         userAskExposed: Boolean = false,
+        // S5: a helper's delegation depth. Depth 1 (default) keeps "a sub agent
+        // cannot delegate"; AgentRuntimeConfig.maxDelegationDepth=2 opts in.
+        helperDepth: Int = 1,
+        // S5: peer messaging within one work topic (helpers only).
+        p2pEnabled: Boolean = true,
     ): List<AgentToolDefinition> = buildList {
         add(shellExecuteDefinition())
         add(FileReadTool.definition())
@@ -84,7 +89,14 @@ object AgentTools {
         }
         if (!isHelper && delegateEnabled) {
             add(subAgentTaskDefinition(rosterNames))
+        } else if (isHelper && delegateEnabled &&
+            com.ai.assistance.quro.agent.runtime.AgentRuntimeConfig.canDelegateFrom(helperDepth)
+        ) {
+            // S5 opt-in (maxDelegationDepth > depth): a nested delegation is
+            // allowed, and the caller increments depth for the new child.
+            add(subAgentTaskDefinition(rosterNames))
         }
+        if (isHelper && p2pEnabled) add(AgentSendTool.definition())
         if (userAskExposed && !isHelper) add(com.ai.assistance.quro.agent.userask.UserAskPromptText.definition())
     }
 

@@ -541,6 +541,7 @@ class MinisApp : Application(), ImageLoaderFactory {
         // previous process left RUNNING is closed and every resident agent
         // returns to IDLE before any UI can read the roster.
         com.ai.assistance.quro.agent.runtime.AgentDirectory.install(database.agentRuntimeDao())
+        com.ai.assistance.quro.agent.runtime.AgentObservability.install(database.agentRuntimeDao())
         com.ai.assistance.quro.agent.runtime.AgentDirectory.reconcileColdStart()
         // S4: workflow states persist under filesDir/novel/workflows and share
         // the checkpoint table with the runtime.

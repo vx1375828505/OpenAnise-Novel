@@ -33,7 +33,7 @@ import com.ai.assistance.quro.agent.runtime.AgentTaskEntity
         AgentBusOutboxEntity::class,
         AgentBusInboxEntity::class,
     ],
-    version = 18,
+    version = 19,
     // [T-android-downgrade-compat] Kept ON so MigrationTestHelper and CI can
     // validate every migration (and its downgrade counterpart) against the
     // committed schema json. Without it the upgrade/downgrade chain has no
@@ -431,6 +431,17 @@ abstract class AppDatabase : RoomDatabase() {
          * S4: checkpoints get an agent identity so (agent_id, task_id, seq) is
          * the idempotent key. Additive column + unique index only.
          */
+        /**
+         * S5: one trace id threaded bus → turn → checkpoint. Additive nullable
+         * columns only.
+         */
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agent_bus_outbox ADD COLUMN trace_id TEXT")
+                db.execSQL("ALTER TABLE agent_checkpoints ADD COLUMN trace_id TEXT")
+            }
+        }
+
         val MIGRATION_17_18 = object : Migration(17, 18) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE agent_checkpoints ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''")
@@ -625,6 +636,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_12, MIGRATION_12_11,
                         MIGRATION_13_14, MIGRATION_14_13,
                         MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18,
+                        MIGRATION_18_19,
                     )
                     .build()
                     .also { INSTANCE = it }

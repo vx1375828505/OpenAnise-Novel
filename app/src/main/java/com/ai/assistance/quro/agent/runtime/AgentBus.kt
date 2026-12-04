@@ -29,6 +29,8 @@ data class BusEnvelope(
     val kind: String,
     val payloadJson: String,
     val createdAt: Long = System.currentTimeMillis(),
+    /** S5: bus → turn → checkpoint correlation, defaults to [correlationId]. */
+    val traceId: String = correlationId,
 )
 
 /**
@@ -65,6 +67,7 @@ object AgentBus {
 
     const val KIND_CHILD_RESULT = "child_result"
     const val KIND_PARENT_MESSAGE = "parent_message"
+    const val KIND_PEER_MESSAGE = "peer_message"
 
     const val STATE_PENDING = "pending"
     const val STATE_DELIVERED = "delivered"
@@ -154,6 +157,46 @@ object AgentBus {
         return true
     }
 
+    /**
+     * S5 peer message on a work topic. Persisted before returning, delivered
+     * asynchronously with the same at-least-once / dedup semantics as the other
+     * two kinds. Null means the bus is not installed.
+     */
+    fun publishPeerMessage(
+        fromAgent: String,
+        toAgent: String,
+        toSessionId: String,
+        correlationId: String,
+        traceId: String,
+        topic: String,
+        text: String,
+        hop: Int,
+    ): String? {
+        val target = dao ?: return null
+        val envelope = BusEnvelope(
+            msgId = UUID.randomUUID().toString(),
+            correlationId = correlationId,
+            fromAgent = fromAgent,
+            toAgent = toAgent,
+            taskId = null,
+            kind = KIND_PEER_MESSAGE,
+            payloadJson = JSONObject()
+                .put("text", text)
+                .put("topic", topic)
+                .put("hop", hop)
+                .put("to_session", toSessionId)
+                .toString(),
+            traceId = traceId,
+        )
+        scope.launch {
+            runCatching {
+                target.upsertBusOutbox(envelope.toRow(STATE_PENDING, 0, null, envelope.createdAt, null))
+                deliverWithRetry(target, envelope)
+            }.onFailure { AppLogger.warning(TAG, "peer message ${envelope.msgId.take(8)} not persisted: ${it.message}") }
+        }
+        return envelope.msgId
+    }
+
     /** Retry every row a previous process left pending. */
     fun resumePending() {
         val target = dao ?: return
@@ -241,6 +284,19 @@ object AgentBus {
                     AgentJobRegistry.deliverSteerToChild(envelope.taskId ?: "", text)
                 }
             }
+            KIND_PEER_MESSAGE -> {
+                val o = JSONObject(envelope.payloadJson)
+                val text = o.optString("text", "")
+                val toSession = o.optString("to_session", envelope.toAgent)
+                val dispatcher = AgentJobRegistry.followUpDispatcher
+                if (text.isEmpty() || toSession.isEmpty() || dispatcher == null) {
+                    false
+                } else {
+                    val prefix = "[Peer message · ${o.optString("topic", "")}]"
+                    dispatcher(toSession, "$prefix\n$text", envelope.msgId)
+                    true
+                }
+            }
             else -> false
         }
         if (ok) {
@@ -254,6 +310,7 @@ object AgentBus {
     private fun consumerOf(envelope: BusEnvelope): String =
         when (envelope.kind) {
             KIND_CHILD_RESULT -> "parent:${envelope.toAgent}"
+            KIND_PEER_MESSAGE -> "peer:${envelope.toAgent}"
             else -> "child:${envelope.toAgent}"
         }
 
@@ -328,6 +385,7 @@ object AgentBus {
         createdAt = createdAt,
         updatedAt = updatedAt,
         deliveredAt = deliveredAt,
+        traceId = traceId,
     )
 
     private fun AgentBusOutboxEntity.toEnvelope(): BusEnvelope = BusEnvelope(
@@ -339,5 +397,6 @@ object AgentBus {
         kind = kind,
         payloadJson = payloadJson,
         createdAt = createdAt,
+        traceId = traceId ?: correlationId,
     )
 }
