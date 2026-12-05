@@ -21,4 +21,7 @@
     <string name="novel_graph_search_hint">搜索人物</string>
     <string name="novel_graph_reset_view">复位</string>
     <string name="novel_graph_no_match">没有匹配的人物，清空搜索或取消筛选。</string>
+    <string name="novel_graph_focus_one">只看 TA</string>
+    <string name="novel_graph_focus_exit">看全部关系</string>
+    <string name="novel_graph_hidden_more">还有 %1$d 位次要人物没画 · 全部展开</string>
 </resources>

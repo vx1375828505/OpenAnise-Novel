@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -125,6 +127,9 @@ fun NovelRelationshipGraphScreen(
 }
 
 /** 关系图画布所在的第二级页面（自己的 TopAppBar，带作品名与统计）。 */
+/** 大图默认只画度数最高的前 N 个人物，其余用「全部展开」放开。 */
+private const val GRAPH_DEFAULT_NODE_LIMIT = 60
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NovelGraphCanvasScreen(
@@ -138,6 +143,8 @@ private fun NovelGraphCanvasScreen(
     var selectedId by remember(workId) { mutableStateOf<String?>(null) }
     var query by remember(workId) { mutableStateOf("") }
     var typeFilter by remember(workId) { mutableStateOf<Set<String>>(emptySet()) }
+    var focusLabel by remember(workId) { mutableStateOf<String?>(null) }
+    var showAll by remember(workId) { mutableStateOf(false) }
     var resetKey by remember(workId) { mutableIntStateOf(0) }
 
     val workTitle = remember(workId, relationships) {
@@ -148,11 +155,16 @@ private fun NovelGraphCanvasScreen(
         relationships.map { it.type }.filter { it.isNotBlank() }.distinct().sorted()
     }
 
-    // 搜索与类型筛选都落在数据层：画布只拿到可见子图，布局随之收敛到子图上。
-    val visible = remember(relationships, query, typeFilter) {
+    // 第一层收窄：搜索 / 类型 / 「只看某人」。都落在数据层，画布只拿到可见子图。
+    val matched = remember(relationships, query, typeFilter, focusLabel) {
         val q = query.trim()
         relationships.filter { rel ->
             (typeFilter.isEmpty() || rel.type in typeFilter) &&
+                (
+                    focusLabel == null ||
+                        rel.fromName == focusLabel ||
+                        rel.toName == focusLabel
+                    ) &&
                 (
                     q.isEmpty() ||
                         rel.fromName.contains(q, ignoreCase = true) ||
@@ -160,6 +172,31 @@ private fun NovelGraphCanvasScreen(
                     )
         }
     }
+
+    // 第二层抽稀：人物过多时按关系数取前 N，只留两端都在名单里的边，避免糊成一团。
+    val visiblePair = remember(matched, showAll) {
+        if (showAll) {
+            matched to 0
+        } else {
+            val degree = HashMap<String, Int>()
+            matched.forEach {
+                degree[it.fromName] = (degree[it.fromName] ?: 0) + 1
+                degree[it.toName] = (degree[it.toName] ?: 0) + 1
+            }
+            if (degree.size <= GRAPH_DEFAULT_NODE_LIMIT) {
+                matched to 0
+            } else {
+                val keep = degree.entries
+                    .sortedByDescending { e -> e.value }
+                    .take(GRAPH_DEFAULT_NODE_LIMIT)
+                    .map { e -> e.key }
+                    .toSet()
+                matched.filter { it.fromName in keep && it.toName in keep } to (degree.size - keep.size)
+            }
+        }
+    }
+    val visible = visiblePair.first
+    val hiddenCount = visiblePair.second
 
     val (nodes, edges) = remember(visible) { buildGraph(visible) }
 
@@ -193,7 +230,6 @@ private fun NovelGraphCanvasScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            // 搜索 + 视图复位：人多时先缩范围，再让布局重新收敛。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -216,7 +252,7 @@ private fun NovelGraphCanvasScreen(
                 }
             }
 
-            // 关系类型筛选：只有一种类型时不占屏幕。
+            // 类型筛选：前导圆点即颜色图例，不用另开一块图例占屏幕。
             if (allTypes.size > 1) {
                 Row(
                     modifier = Modifier
@@ -231,11 +267,47 @@ private fun NovelGraphCanvasScreen(
                             onClick = {
                                 typeFilter = if (on) typeFilter - type else typeFilter + type
                             },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .width(8.dp)
+                                        .height(8.dp)
+                                        .clip(CircleShape)
+                                        .background(relationshipEdgeColor(type)),
+                                )
+                            },
                             label = {
                                 Text(type, style = MaterialTheme.typography.labelSmall)
                             },
                             modifier = Modifier.padding(end = 6.dp),
                         )
+                    }
+                }
+            }
+
+            // 抽稀提示与「只看某人」提示都收在这一行，不常驻。
+            if (hiddenCount > 0 || focusLabel != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = NovelRhythm.screenHorizontalPadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hiddenCount > 0 && !showAll) {
+                        TextButton(onClick = { showAll = true }) {
+                            Text(
+                                text = stringResource(R.string.novel_graph_hidden_more, hiddenCount),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                    if (focusLabel != null) {
+                        TextButton(onClick = { focusLabel = null }) {
+                            Text(
+                                text = stringResource(R.string.novel_graph_focus_exit),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     }
                 }
             }
@@ -318,6 +390,16 @@ private fun NovelGraphCanvasScreen(
                             )
                         }
                         Spacer(Modifier.height(4.dp))
+                        TextButton(
+                            onClick = {
+                                focusLabel = if (focusLabel == selectedNode.label) null else selectedNode.label
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.novel_graph_focus_one),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                         if (related.isEmpty()) {
                             Text(
                                 text = stringResource(R.string.novel_graph_node_no_relations),
@@ -335,16 +417,12 @@ private fun NovelGraphCanvasScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
+                                            .width(8.dp)
                                             .height(8.dp)
-                                            .padding(end = 8.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .height(8.dp)
-                                                .fillMaxWidth(0f)
-                                                .background(relationshipEdgeColor(rel.type)),
-                                        )
-                                    }
+                                            .padding(end = 8.dp)
+                                            .clip(CircleShape)
+                                            .background(relationshipEdgeColor(rel.type)),
+                                    )
                                     Text(
                                         text = stringResource(
                                             R.string.novel_graph_relation_item,

@@ -21,4 +21,7 @@
     <string name="novel_graph_search_hint">Search a character</string>
     <string name="novel_graph_reset_view">Reset</string>
     <string name="novel_graph_no_match">No character matches. Clear the search or the filters.</string>
+    <string name="novel_graph_focus_one">Only this character</string>
+    <string name="novel_graph_focus_exit">Show all relations</string>
+    <string name="novel_graph_hidden_more">+%1$d minor characters hidden · show all</string>
 </resources>
