@@ -63,6 +63,7 @@ fun RelationshipGraphCanvas(
     modifier: Modifier = Modifier,
     selectedId: String? = null,
     onSelect: (String?) -> Unit = {},
+    resetKey: Int = 0,
 ) {
     if (nodes.isEmpty()) {
         Box(
@@ -97,6 +98,14 @@ fun RelationshipGraphCanvas(
 
         var pan by remember(engine) { mutableStateOf(Offset.Zero) }
         var zoom by remember(engine) { mutableFloatStateOf(1f) }
+
+        // 外部「复位视图」信号：只把视口归零，布局引擎不重建（节点位置保持不变）。
+        LaunchedEffect(resetKey) {
+            if (resetKey > 0) {
+                pan = Offset.Zero
+                zoom = 1f
+            }
+        }
         // 每帧递增：Canvas 读取它即可建立重组依赖，实现「布局未静止就重绘」。
         var layoutVersion by remember(engine) { mutableIntStateOf(0) }
 
@@ -230,6 +239,56 @@ fun RelationshipGraphCanvas(
                         strokeWidth = wPx,
                         cap = StrokeCap.Round,
                     )
+
+                    // 双向关系：两端各画一个折角箭头，避免正反两条记录叠成一条无向线。
+                    if (e.bidirectional) {
+                        val dx = b.x - a.x
+                        val dy = b.y - a.y
+                        val len = kotlin.math.sqrt(dx * dx + dy * dy)
+                        if (len > 1f) {
+                            val ux = dx / len
+                            val uy = dy / len
+                            val nx = -uy
+                            val ny = ux
+                            val s = wPx + strokePx * 2.5f
+                            val inset = nodeDiameterPx / zoom * 0.8f
+                            val reach = s * 0.55f
+                            // a 端箭头朝 a。
+                            val ax = a.x + ux * inset
+                            val ay = a.y + uy * inset
+                            drawLine(
+                                color = color,
+                                start = Offset(ax + nx * s * 0.7f, ay + ny * s * 0.7f),
+                                end = Offset(ax - ux * reach, ay - uy * reach),
+                                strokeWidth = wPx,
+                                cap = StrokeCap.Round,
+                            )
+                            drawLine(
+                                color = color,
+                                start = Offset(ax - nx * s * 0.7f, ay - ny * s * 0.7f),
+                                end = Offset(ax - ux * reach, ay - uy * reach),
+                                strokeWidth = wPx,
+                                cap = StrokeCap.Round,
+                            )
+                            // b 端箭头朝 b。
+                            val bx = b.x - ux * inset
+                            val by = b.y - uy * inset
+                            drawLine(
+                                color = color,
+                                start = Offset(bx + nx * s * 0.7f, by + ny * s * 0.7f),
+                                end = Offset(bx + ux * reach, by + uy * reach),
+                                strokeWidth = wPx,
+                                cap = StrokeCap.Round,
+                            )
+                            drawLine(
+                                color = color,
+                                start = Offset(bx - nx * s * 0.7f, by - ny * s * 0.7f),
+                                end = Offset(bx + ux * reach, by + uy * reach),
+                                strokeWidth = wPx,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
                 }
 
                 // ── 节点 ──

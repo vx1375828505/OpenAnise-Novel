@@ -18,4 +18,7 @@
     <string name="novel_graph_canvas_single">Only one character, nothing to connect</string>
     <string name="novel_graph_settings_back">Back</string>
 
+    <string name="novel_graph_search_hint">Search a character</string>
+    <string name="novel_graph_reset_view">Reset</string>
+    <string name="novel_graph_no_match">No character matches. Clear the search or the filters.</string>
 </resources>

@@ -18,4 +18,7 @@
     <string name="novel_graph_canvas_single">只有一位人物，暂无关系可显示</string>
     <string name="novel_graph_settings_back">返回</string>
 
+    <string name="novel_graph_search_hint">搜索人物</string>
+    <string name="novel_graph_reset_view">复位</string>
+    <string name="novel_graph_no_match">没有匹配的人物，清空搜索或取消筛选。</string>
 </resources>

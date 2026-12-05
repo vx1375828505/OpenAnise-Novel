@@ -2,6 +2,7 @@ package com.ai.assistance.quro.ui.novel
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,18 +11,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -130,13 +136,32 @@ private fun NovelGraphCanvasScreen(
 
     var relationships by remember(workId) { mutableStateOf(graphStore.listRelationships(workId)) }
     var selectedId by remember(workId) { mutableStateOf<String?>(null) }
+    var query by remember(workId) { mutableStateOf("") }
+    var typeFilter by remember(workId) { mutableStateOf<Set<String>>(emptySet()) }
+    var resetKey by remember(workId) { mutableIntStateOf(0) }
 
     val workTitle = remember(workId, relationships) {
         NovelRepository.fromContext(context).loadWorks().firstOrNull { it.id == workId }?.title ?: workId
     }
 
-    val (nodes, edges) = remember(relationships) { buildGraph(relationships) }
-    val title = stringResource(R.string.novel_graph_title)
+    val allTypes = remember(relationships) {
+        relationships.map { it.type }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+
+    // 搜索与类型筛选都落在数据层：画布只拿到可见子图，布局随之收敛到子图上。
+    val visible = remember(relationships, query, typeFilter) {
+        val q = query.trim()
+        relationships.filter { rel ->
+            (typeFilter.isEmpty() || rel.type in typeFilter) &&
+                (
+                    q.isEmpty() ||
+                        rel.fromName.contains(q, ignoreCase = true) ||
+                        rel.toName.contains(q, ignoreCase = true)
+                    )
+        }
+    }
+
+    val (nodes, edges) = remember(visible) { buildGraph(visible) }
 
     Scaffold(
         topBar = {
@@ -163,113 +188,184 @@ private fun NovelGraphCanvasScreen(
         },
         containerColor = NovelPageBackground,
     ) { padding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            RelationshipGraphCanvas(
-                nodes = nodes,
-                edges = edges,
-                selectedId = selectedId,
-                onSelect = { selectedId = it },
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            // 顶部统计条：一本书几个人物、几条关系（§5.7 数据卡思路，简化为一行脚注）。
-            Text(
-                text = stringResource(
-                    R.string.novel_graph_stats,
-                    nodes.size,
-                    edges.size,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = NovelTextSecondary,
+            // 搜索 + 视图复位：人多时先缩范围，再让布局重新收敛。
+            Row(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(8.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(NovelCardSurface.copy(alpha = 0.9f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
+                    .fillMaxWidth()
+                    .padding(horizontal = NovelRhythm.screenHorizontalPadding, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.novel_graph_search_hint)) },
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { resetKey++ },
+                    enabled = nodes.isNotEmpty(),
+                ) {
+                    Text(stringResource(R.string.novel_graph_reset_view))
+                }
+            }
 
-            // 选中节点后的详情面板（底部卡片，仍用分组列表语言）。
-            val selectedNode = nodes.firstOrNull { it.id == selectedId }
-            if (selectedNode != null) {
-                val related = remember(selectedNode, relationships) {
-                    relationships.filter {
-                        it.fromName == selectedNode.label || it.toName == selectedNode.label
+            // 关系类型筛选：只有一种类型时不占屏幕。
+            if (allTypes.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = NovelRhythm.screenHorizontalPadding),
+                ) {
+                    allTypes.forEach { type ->
+                        val on = type in typeFilter
+                        FilterChip(
+                            selected = on,
+                            onClick = {
+                                typeFilter = if (on) typeFilter - type else typeFilter + type
+                            },
+                            label = {
+                                Text(type, style = MaterialTheme.typography.labelSmall)
+                            },
+                            modifier = Modifier.padding(end = 6.dp),
+                        )
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(NovelRhythm.screenHorizontalPadding)
-                        .clip(RoundedCornerShape(NovelRhythm.cardCornerRadius))
-                        .background(NovelCardSurface)
-                        .padding(12.dp),
-                ) {
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                if (nodes.isEmpty()) {
                     Text(
-                        text = selectedNode.label,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = NovelTextPrimary,
+                        text = stringResource(
+                            if (relationships.isEmpty()) {
+                                R.string.novel_graph_canvas_empty
+                            } else {
+                                R.string.novel_graph_no_match
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NovelTextSecondary,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(NovelRhythm.screenHorizontalPadding),
                     )
-                    if (selectedNode.category.isNotBlank()) {
-                        Text(
-                            text = selectedNode.category,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NovelTextSecondary,
-                        )
+                } else {
+                    RelationshipGraphCanvas(
+                        nodes = nodes,
+                        edges = edges,
+                        selectedId = selectedId,
+                        onSelect = { selectedId = it },
+                        resetKey = resetKey,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                // 顶部统计条：一本书几个人物、几条关系（§5.7 数据卡思路，简化为一行脚注）。
+                Text(
+                    text = stringResource(
+                        R.string.novel_graph_stats,
+                        nodes.size,
+                        edges.size,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NovelTextSecondary,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(NovelCardSurface.copy(alpha = 0.9f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+
+                // 选中节点后的详情面板（底部卡片，仍用分组列表语言）。
+                val selectedNode = nodes.firstOrNull { it.id == selectedId }
+                if (selectedNode != null) {
+                    val related = remember(selectedNode, visible) {
+                        visible.filter {
+                            it.fromName == selectedNode.label || it.toName == selectedNode.label
+                        }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    if (related.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(NovelRhythm.screenHorizontalPadding)
+                            .clip(RoundedCornerShape(NovelRhythm.cardCornerRadius))
+                            .background(NovelCardSurface)
+                            .padding(12.dp),
+                    ) {
                         Text(
-                            text = stringResource(R.string.novel_graph_node_no_relations),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NovelTextSecondary,
+                            text = selectedNode.label,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = NovelTextPrimary,
                         )
-                    } else {
-                        related.take(8).forEach { rel ->
-                            val other = if (rel.fromName == selectedNode.label) rel.toName else rel.fromName
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
+                        if (selectedNode.category.isNotBlank()) {
+                            Text(
+                                text = selectedNode.category,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NovelTextSecondary,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        if (related.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.novel_graph_node_no_relations),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NovelTextSecondary,
+                            )
+                        } else {
+                            related.take(8).forEach { rel ->
+                                val other = if (rel.fromName == selectedNode.label) rel.toName else rel.fromName
+                                Row(
                                     modifier = Modifier
-                                        .height(8.dp)
-                                        .padding(end = 8.dp),
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .height(8.dp)
-                                            .fillMaxWidth(0f)
-                                            .background(relationshipEdgeColor(rel.type)),
+                                            .padding(end = 8.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .height(8.dp)
+                                                .fillMaxWidth(0f)
+                                                .background(relationshipEdgeColor(rel.type)),
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(
+                                            R.string.novel_graph_relation_item,
+                                            other,
+                                            rel.type,
+                                            rel.strength,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NovelTextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                            }
+                            if (related.size > 8) {
                                 Text(
-                                    text = stringResource(
-                                        R.string.novel_graph_relation_item,
-                                        other,
-                                        rel.type,
-                                        rel.strength,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = NovelTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    text = stringResource(R.string.novel_graph_relation_more, related.size - 8),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NovelTextSecondary,
                                 )
                             }
-                        }
-                        if (related.size > 8) {
-                            Text(
-                                text = stringResource(R.string.novel_graph_relation_more, related.size - 8),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NovelTextSecondary,
-                            )
                         }
                     }
                 }
@@ -300,23 +396,29 @@ private fun buildGraph(relationships: List<NovelRelationship>): Pair<List<GraphN
             degree = degree[name] ?: 0,
         )
     }
-    // 边去重：多人名可能重复登记同一条关系（工具层不强制幂等），按 (from,to) 取首条。
-    val seen = HashSet<Pair<String, String>>()
+    // 边去重：同一对人名既可能被登记多次，也可能正反各登记一条（工具层不强制幂等）。
+    // 同向重复只留首条；反向量已存在时把那条标成双向，而不是在画布上叠两条线。
+    val index = HashMap<Pair<String, String>, Int>(relationships.size)
     val edges = ArrayList<GraphEdge>(relationships.size)
     relationships.forEach { rel ->
         if (rel.fromName.isBlank() || rel.toName.isBlank()) return@forEach
         val key = rel.fromName to rel.toName
-        if (seen.add(key)) {
-            edges.add(
-                GraphEdge(
-                    fromId = rel.fromName,
-                    toId = rel.toName,
-                    label = rel.type,
-                    strength = rel.strength.coerceIn(1, 5),
-                    bidirectional = false,
-                ),
-            )
+        if (index.containsKey(key)) return@forEach
+        val reverseIndex = index[rel.toName to rel.fromName]
+        if (reverseIndex != null) {
+            edges[reverseIndex] = edges[reverseIndex].copy(bidirectional = true)
+            return@forEach
         }
+        index[key] = edges.size
+        edges.add(
+            GraphEdge(
+                fromId = rel.fromName,
+                toId = rel.toName,
+                label = rel.type,
+                strength = rel.strength.coerceIn(1, 5),
+                bidirectional = false,
+            ),
+        )
     }
     return nodes to edges
 }
