@@ -455,7 +455,7 @@ private fun NovelGraphCanvasScreen(
 /**
  * 把关系表装配成图：节点 = 关系端点人名并集；边去重（同向只留一条，双向合并）。
  */
-private fun buildGraph(relationships: List<NovelRelationship>): Pair<List<GraphNode>, List<GraphEdge>> {
+internal fun buildGraph(relationships: List<NovelRelationship>): Pair<List<GraphNode>, List<GraphEdge>> {
     val names = LinkedHashSet<String>()
     relationships.forEach {
         if (it.fromName.isNotBlank()) names.add(it.fromName)
